@@ -1,26 +1,25 @@
-ARG TSVERSION=1.56.1
+ARG TSVERSION=1.104.1
 ARG TSFILE=tailscale_${TSVERSION}_amd64.tgz
 
-FROM alpine:latest as tailscale
+FROM alpine:3.24 AS tailscale
 ARG TSFILE
 WORKDIR /app
 
-RUN wget https://pkgs.tailscale.com/stable/${TSFILE} && tar xzf ${TSFILE} --strip-components=1
-COPY . ./
+RUN wget https://pkgs.tailscale.com/stable/${TSFILE} && \
+  tar xzf ${TSFILE} --strip-components=1
 
-FROM alpine:latest
-RUN apk update && apk add ca-certificates iptables ip6tables iproute2 && rm -rf /var/cache/apk/*
+FROM alpine:3.24
+# busybox-extras provides httpd, used to serve the health check endpoint (see start.sh)
+RUN apk add --no-cache ca-certificates iptables ip6tables busybox-extras ethtool iproute2
 
-# creating directories for tailscale
-RUN mkdir -p /var/run/tailscale
-RUN mkdir -p /var/cache/tailscale
-RUN mkdir -p /var/lib/tailscale
+# tailscale state dirs + the directory httpd serves the health check from
+RUN mkdir -p /var/run/tailscale /var/cache/tailscale /var/lib/tailscale /var/www/cgi-bin
 
-# Copy binary to production image
-COPY --from=tailscale /app/tailscaled /app/tailscaled
-COPY --from=tailscale /app/tailscale /app/tailscale
-COPY --from=tailscale /app/start.sh /app/start.sh
+# tailscale binaries from the build stage; our scripts straight from the build context
+COPY --from=tailscale /app/tailscaled /app/tailscale /app/
+COPY start.sh /app/start.sh
+COPY healthz /var/www/cgi-bin/healthz
+RUN chmod +x /app/start.sh /var/www/cgi-bin/healthz
 
 # Run on container startup.
-# USER root
 CMD ["/app/start.sh"]
